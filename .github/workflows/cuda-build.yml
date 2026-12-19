@@ -1,0 +1,72 @@
+name: Build llama.cpp with CUDA (AMD EPYC / GTX 1080 Ti)
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-cuda:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install CUDA Toolkit
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y nvidia-cuda-toolkit nvidia-cuda-dev
+        nvcc --version
+    
+    - name: Install build dependencies
+      run: |
+        sudo apt-get install -y cmake build-essential git
+    
+    - name: Create build directory
+      run: |
+        mkdir -p build
+        cd build
+    
+    - name: CMake configure (CUDA + AMD EPYC optimized)
+      run: |
+        cd build
+        cmake .. \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DGGML_CUDA=ON \
+          -DGGML_CUDA_F16=ON \
+          -DGGML_CUDA_KQUANTS=ON \
+          -DGGML_CPU_AESNI=OFF \
+          -DGGML_CPU_AVX512=OFF \
+          -DGGML_CPU_AVX512_VBMI=OFF \
+          -DGGML_CPU_AVX512_VNNI=OFF \
+          -DGGML_CPU_AVX2=ON
+    
+    - name: Build (make -j4)
+      run: |
+        cd build
+        make -j4
+      timeout-minutes: 120
+    
+    - name: Verify binary
+      run: |
+        file build/bin/llama-server
+        ldd build/bin/llama-server || true
+    
+    - name: Upload llama-server binary
+      uses: actions/upload-artifact@v3
+      with:
+        name: llama-server-cuda-amd-epyc
+        path: build/bin/llama-server
+        retention-days: 30
+    
+    - name: Create Release
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: softprops/action-gh-release@v1
+      with:
+        files: build/bin/llama-server
+        body: |
+          llama-server built with NVIDIA CUDA for AMD EPYC
+          - CUDA F16 and K-Quants support enabled
+          - Optimized for GTX 1080 Ti (CC 6.1)
+          - 65k context support
